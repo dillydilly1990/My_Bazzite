@@ -1,0 +1,12 @@
+[Unit]
+Description=Install Nuvio Flatpak bundle on first boot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nuvio-flatpak-install
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

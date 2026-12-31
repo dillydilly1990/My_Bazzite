@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+
+# Installs the Nuvio Flatpak bundle once, on first boot.
+# Bundles can't be installed by default-flatpaks, which only takes remote apps,
+# so this runs from nuvio-flatpak-install.service. A stamp file records success
+# so later boots exit immediately. Bump the version in NUVIO_URL and STAMP to
+# install a newer release.
+set -oue pipefail
+
+NUVIO_URL="https://github.com/NuvioMedia/NuvioDesktop/releases/download/0.1.45-beta/Nuvio-Linux-x86_64-0.1.45-beta.flatpak"
+STAMP="/var/lib/nuvio-flatpak/installed-0.1.45-beta"
+
+if [ -e "$STAMP" ]; then
+    exit 0
+fi
+
+tmp="$(mktemp --suffix=.flatpak)"
+trap 'rm -f "$tmp"' EXIT
+
+curl -fL --retry 3 -o "$tmp" "$NUVIO_URL"
+flatpak install --system --noninteractive --bundle "$tmp"
+
+mkdir -p "$(dirname "$STAMP")"
+touch "$STAMP"
