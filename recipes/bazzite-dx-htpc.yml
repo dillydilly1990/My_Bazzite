@@ -10,7 +10,15 @@ modules:
     files:
       - source: system
         destination: /
-
+  - type: dnf
+    repos:
+      files:
+        - https://packages.irori.app/irori.repo
+    install:
+      packages:
+        - irori
+        # Optional: include if published in the Fedora repo for your release
+         - irori-session
   - type: rpm-ostree
     install:
       - micro
@@ -22,7 +30,7 @@ modules:
         scope: system
         install:
           - org.mozilla.firefox
-          - app.irori.Irori
+#          - app.irori.Irori
       - scope: user
 
   - type: systemd
