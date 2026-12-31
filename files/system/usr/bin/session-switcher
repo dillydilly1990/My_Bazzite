@@ -1,1 +1,256 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Session & Boot Switcher
+# -----------------------------------------------------------------------------
+# What this does:
+#   1. Lists the Wayland and X11 sessions installed on this machine.
+#   2. Adds a "Boot Windows (next boot)" option.
+#   3. Shows a KDE menu when a display is available, otherwise a terminal menu.
+#   4. Picking a session writes it to /etc/plasmalogin.conf and ends your
+#      login session, so the display manager starts the chosen session.
+#   5. Picking Windows sets a one-time EFI boot to Windows and reboots.
+#
+# Requirements:
+#   - kdialog (for the GUI menu)
+#   - efibootmgr
+#   - The sudoers rule shipped in the image at /etc/sudoers.d/session-switcher,
+#     which lets members of the wheel group run the three privileged commands
+#     without a password.
+#
+# Usage:
+#   session-switcher              Show the menu
+#   session-switcher --sudoers-help   Print the sudoers rule this image ships
+#
+# Safety notes:
+#   - "loginctl terminate-user" ends your session immediately. Test the menu
+#     from a TTY (Ctrl+Alt+F3) before using it from a desktop or Gamescope.
+#   - Cancelling the menu exits without changing anything.
+# =============================================================================
 
+set -uo pipefail
+
+# -----------------------------------------------------------------------------
+# Configuration
+# -----------------------------------------------------------------------------
+
+# Display manager config that stores the default session and greeter settings.
+CONF_PATH="/etc/plasmalogin.conf"
+
+# Wallpaper shown on the login greeter.
+WALLPAPER="file:///var/lib/plasmalogin/wallpapers/Flow"
+
+# Directories that hold installed session definitions (.desktop files).
+SESSION_DIRS=(/usr/share/wayland-sessions /usr/share/xsessions)
+
+# Internal ID for the Windows boot option. Must not clash with a session file.
+WINDOWS_TAG="windows"
+
+# Current user, used in the sudoers instructions.
+CURRENT_USER="${USER:-$(id -un)}"
+
+# -----------------------------------------------------------------------------
+# Helper functions
+# -----------------------------------------------------------------------------
+
+# Print a message to stderr so it shows in the terminal and not in menus.
+log() {
+    printf '%s\n' "$*" >&2
+}
+
+# Print the sudoers rule this image ships, then exit.
+# Run with: session-switcher --sudoers-help
+print_sudoers_help() {
+    cat <<EOF
+==============================================================================
+Sudoers rule shipped in this image (/etc/sudoers.d/session-switcher)
+==============================================================================
+
+Current user: ${CURRENT_USER}
+
+Members of the wheel group can run these three commands without a password:
+
+    /usr/bin/tee /etc/plasmalogin.conf
+    /usr/bin/efibootmgr -n *
+    /usr/bin/systemctl reboot
+
+Check the rule is in place:
+
+    sudo visudo -cf /etc/sudoers.d/session-switcher
+    Expected output: /etc/sudoers.d/session-switcher: parsed OK
+
+Notes:
+  - "efibootmgr -n *" only allows setting the next boot entry, not other
+    EFI changes.
+  - Do not edit /etc/sudoers directly. Always use visudo.
+==============================================================================
+EOF
+}
+
+# Return success if a GUI menu can be shown.
+have_gui() {
+    command -v kdialog >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]
+}
+
+# Show an error in a GUI dialog if possible, otherwise print it.
+show_error() {
+    if have_gui; then
+        kdialog --title "Session & Boot Switcher" --error "$1"
+    else
+        log "ERROR: $1"
+    fi
+}
+
+# -----------------------------------------------------------------------------
+# Handle --sudoers-help before doing anything else
+# -----------------------------------------------------------------------------
+
+if [ "${1:-}" = "--sudoers-help" ]; then
+    print_sudoers_help
+    exit 0
+fi
+
+# -----------------------------------------------------------------------------
+# Step 1: Collect installed sessions into two parallel arrays:
+#         MENU_IDS holds the file name, MENU_LABELS holds the display name.
+# -----------------------------------------------------------------------------
+
+MENU_IDS=()
+MENU_LABELS=()
+declare -A seen=()
+
+for dir in "${SESSION_DIRS[@]}"; do
+    # Skip directories that do not exist on this system.
+    [ -d "$dir" ] || continue
+
+    # Read each .desktop file in name order.
+    while IFS= read -r desktop; do
+        id="$(basename "$desktop")"
+
+        # The same session can appear in both directories. Keep the first one.
+        [ -n "${seen[$id]:-}" ] && continue
+        seen[$id]=1
+
+        # Use the Name= line as the label. Fall back to the file name.
+        name="$(sed -n 's/^Name=//p' "$desktop" | head -n1)"
+        [ -n "$name" ] || name="${id%.desktop}"
+
+        MENU_IDS+=("$id")
+        MENU_LABELS+=("$name")
+    done < <(find "$dir" -maxdepth 1 -type f -name '*.desktop' | sort)
+done
+
+# Add the Windows boot option at the end of the list.
+MENU_IDS+=("$WINDOWS_TAG")
+MENU_LABELS+=("Boot Windows (next boot)")
+
+# If only the Windows option exists, no session files were found.
+if [ "${#MENU_IDS[@]}" -eq 1 ]; then
+    show_error "No session files found in: ${SESSION_DIRS[*]}"
+    exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# Step 2: Show the menu and return the chosen ID.
+#         Prints the ID on success, prints nothing on cancel.
+# -----------------------------------------------------------------------------
+
+choose() {
+    local i
+
+    if have_gui; then
+        # Build the flat argument list kdialog expects: id1 label1 id2 label2 ...
+        local args=()
+        for i in "${!MENU_IDS[@]}"; do
+            args+=("${MENU_IDS[$i]}" "${MENU_LABELS[$i]}")
+        done
+
+        # kdialog returns non-zero on cancel, which the caller handles.
+        kdialog --title "Session & Boot Switcher" \
+                --icon "system-switch-user" \
+                --geometry 520x400 \
+                --menu "<b>Select target session or boot option:</b>" \
+                "${args[@]}" 2>/dev/null
+    else
+        # Terminal fallback: print a numbered list and read a number.
+        for i in "${!MENU_IDS[@]}"; do
+            printf '  %d) %s  [%s]\n' "$((i + 1))" "${MENU_LABELS[$i]}" "${MENU_IDS[$i]}" >&2
+        done
+
+        local num
+        read -r -p "Number (blank to cancel): " num
+
+        # Blank input means cancel.
+        [ -z "$num" ] && return 0
+
+        # Accept only a whole number inside the menu range.
+        if [[ "$num" =~ ^[0-9]+$ ]] && [ "$num" -ge 1 ] && [ "$num" -le "${#MENU_IDS[@]}" ]; then
+            printf '%s\n' "${MENU_IDS[$((num - 1))]}"
+        else
+            log "Invalid selection."
+            return 1
+        fi
+    fi
+}
+
+CHOICE="$(choose)" || exit 1
+
+# Empty choice means the user cancelled.
+[ -n "$CHOICE" ] || exit 0
+
+# -----------------------------------------------------------------------------
+# Step 3a: Boot Windows once, then reboot.
+# -----------------------------------------------------------------------------
+
+if [ "$CHOICE" = "$WINDOWS_TAG" ]; then
+    # Find the EFI boot number for the Windows entry, e.g. "Boot0001* Windows".
+    boot_num="$(efibootmgr 2>/dev/null \
+        | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\? *Windows.*/\1/p' | head -n1)"
+
+    if [ -z "$boot_num" ]; then
+        show_error "Could not find a Windows entry in the EFI boot list."
+        exit 1
+    fi
+
+    # Set this boot entry as the next boot only. Later boots are unchanged.
+    if ! sudo -n /usr/bin/efibootmgr -n "$boot_num" >/dev/null; then
+        show_error "Failed to set EFI next boot to Windows (Boot${boot_num})."
+        exit 1
+    fi
+
+    sudo -n /usr/bin/systemctl reboot
+    exit 0
+fi
+
+# -----------------------------------------------------------------------------
+# Step 3b: Write the chosen session to the display manager config.
+#          The heredoc is piped through sudo tee so the file is written as root.
+# -----------------------------------------------------------------------------
+
+if ! cat <<CONF | sudo -n /usr/bin/tee "$CONF_PATH" >/dev/null; then
+[Autologin]
+User=$USER
+Session=$CHOICE
+Relogin=true
+
+[seat0]
+User=$USER
+Session=$CHOICE
+Relogin=true
+
+[Greeter]
+PreselectedSession=$CHOICE
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=$WALLPAPER
+CONF
+    show_error "Failed to update $CONF_PATH. Check the sudoers rule with --sudoers-help."
+    exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# Step 4: End this login session so the display manager starts the new one.
+#         This is the step that can hang if run inside Gamescope, so test it
+#         from a TTY first.
+# -----------------------------------------------------------------------------
+
+loginctl terminate-user "$USER"
