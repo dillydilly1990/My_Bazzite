@@ -1,1 +1,1 @@
-
+%wheel ALL=(root) NOPASSWD: /usr/bin/tee /etc/plasmalogin.conf, /usr/bin/efibootmgr -n *, /usr/bin/systemctl reboot
