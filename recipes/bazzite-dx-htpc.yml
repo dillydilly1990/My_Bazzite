@@ -18,7 +18,7 @@ modules:
       packages:
         - irori
         # Optional: include if published in the Fedora repo for your release
-         - irori-session
+        - irori-session
   - type: rpm-ostree
     install:
       - micro
