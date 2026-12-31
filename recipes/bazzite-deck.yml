@@ -15,10 +15,11 @@ modules:
     scripts:
       - fix-permissions.sh
 
-  - type: rpm-ostree
+  - type: dnf
     install:
-      - micro
-      - syncthing
+      packages:
+        - micro
+        - syncthing
 
   - type: default-flatpaks
     configurations:

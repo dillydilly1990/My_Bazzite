@@ -25,10 +25,11 @@ modules:
         # Optional: include if published in the Fedora repo for your release
         - irori-session
 
-  - type: rpm-ostree
+  - type: dnf
     install:
-      - micro
-      - syncthing
+      packages:
+        - micro
+        - syncthing
 
   - type: default-flatpaks
     configurations:
