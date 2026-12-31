@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
+name: bazzite_htpc # <-- MUST be lowercase to satisfy OCI registry standards
+description: Custom HTPC OS
+
+base-image: ghcr.io/ublue-os/bazzite-dx
+image-version: stable
+
+modules:
+  - type: files
+    files:
+      - source: system
+        destination: /
+
+  - type: rpm-ostree
+    install:
+      - micro
+      - syncthing
+
+  - type: default-flatpaks
+    configurations:
+      - notify: true
+        scope: system
+        install:
+          - org.mozilla.firefox
+          - app.irori.Irori
+      - scope: user
+
+  - type: systemd
+    system:
+      enabled:
+        - tailscaled.service   # Core secure virtual mesh engine daemon
+    user:
+      enabled:
+        - syncthing.service    # User-space home directory mirror process
