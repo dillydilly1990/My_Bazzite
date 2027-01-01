@@ -1,1 +1,50 @@
+# yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
+name: bazzite_dx_framework # <-- MUST be lowercase to satisfy OCI registry standards
+description: Custom Laptop OS
 
+base-image: ghcr.io/ublue-os/bazzite-dx
+image-version: stable
+
+modules:
+  - type: files
+    files:
+      - source: system
+        destination: /
+
+  - type: script
+    scripts:
+      - fix-permissions.sh
+
+  - type: dnf
+    repos:
+      files:
+        - https://packages.irori.app/irori.repo
+    install:
+      packages:
+        - irori
+        # Optional: include if published in the Fedora repo for your release
+        - irori-session
+
+  - type: dnf
+    install:
+      packages:
+        - micro
+        - syncthing
+
+  - type: default-flatpaks
+    configurations:
+      - notify: true
+        scope: system
+        install:
+          - org.mozilla.firefox
+          # - app.irori.Irori
+      - scope: user
+
+  - type: systemd
+    system:
+      enabled:
+        - tailscaled.service   # Core secure virtual mesh engine daemon
+        - nuvio-flatpak-install.service   # One-time Nuvio Flatpak install on first boot
+    user:
+      enabled:
+        - syncthing.service    # User-space home directory mirror process
