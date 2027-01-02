@@ -31,6 +31,7 @@ modules:
       packages:
         - micro
         - syncthing
+        - git-core
 
   - type: default-flatpaks
     configurations:
