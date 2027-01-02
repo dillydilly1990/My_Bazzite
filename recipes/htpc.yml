@@ -1,5 +1,8 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
-name: htpc # MUST be lowercase to satisfy OCI registry standards
+# Image name — must be lowercase for the OCI registry.
+# Published as ghcr.io/dillydilly1990/htpc
+
+name: htpc
 description: Custom HTPC OS
 
 base-image: ghcr.io/ublue-os/bazzite-dx
