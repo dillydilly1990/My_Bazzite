@@ -22,16 +22,12 @@ modules:
         - https://packages.irori.app/irori.repo
     install:
       packages:
-        - irori
-        # Optional: include if published in the Fedora repo for your release
-        - irori-session
-
-  - type: dnf
-    install:
-      packages:
         - micro
         - syncthing
         - git-core
+        - irori
+        # Optional: include if published in the Fedora repo for your release
+        - irori-session
 
   - type: default-flatpaks
     configurations:
