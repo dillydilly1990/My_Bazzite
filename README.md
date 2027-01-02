@@ -8,8 +8,8 @@ This repo builds two images from the recipes in `recipes/`. Pick one to install:
 
 | Image | Base | Recipe | Use for |
 |-------|------|--------|---------|
-| `bazzite-deck` | `bazzite-deck` | `recipes/bazzite-deck.yml` | Steam Deck gaming image |
-| `bazzite_htpc` | `bazzite-dx` | `recipes/bazzite-dx-htpc.yml` | Home theater PC |
+| `laptop` | `bazzite` | `recipes/laptop.yml` | Laptop / desktop gaming image |
+| `htpc` | `bazzite-dx` | `recipes/htpc.yml` | Home theater PC |
 
 ## Installation
 
@@ -18,41 +18,41 @@ This repo builds two images from the recipes in `recipes/`. Pick one to install:
 
 Choose one of the options below. Both install the same way: rebase to the unsigned image first, reboot, then rebase to the signed image, and reboot again.
 
-### Option 1: `bazzite-deck` (Steam Deck gaming)
+### Option 1: `laptop` (laptop / desktop gaming)
 
 - First rebase to the unsigned image, to get the proper signing keys and policies installed:
-  ```
-  rpm-ostree rebase ostree-unverified-registry:ghcr.io/dillydilly1990/bazzite-deck:latest
+  ```bash
+  rpm-ostree rebase ostree-unverified-registry:ghcr.io/dillydilly1990/laptop:latest
   ```
 - Reboot to complete the rebase:
-  ```
+  ```bash
   systemctl reboot
   ```
 - Then rebase to the signed image, like so:
-  ```
-  rpm-ostree rebase ostree-image-signed:docker://ghcr.io/dillydilly1990/bazzite-deck:latest
+  ```bash
+  rpm-ostree rebase ostree-image-signed:docker://ghcr.io/dillydilly1990/laptop:latest
   ```
 - Reboot again to complete the installation
-  ```
+  ```bash
   systemctl reboot
   ```
 
-### Option 2: `bazzite_htpc` (home theater PC)
+### Option 2: `htpc` (home theater PC)
 
 - First rebase to the unsigned image, to get the proper signing keys and policies installed:
-  ```
-  rpm-ostree rebase ostree-unverified-registry:ghcr.io/dillydilly1990/bazzite_htpc:latest
+  ```bash
+  rpm-ostree rebase ostree-unverified-registry:ghcr.io/dillydilly1990/htpc:latest
   ```
 - Reboot to complete the rebase:
-  ```
+  ```bash
   systemctl reboot
   ```
 - Then rebase to the signed image, like so:
-  ```
-  rpm-ostree rebase ostree-image-signed:docker://ghcr.io/dillydilly1990/bazzite_htpc:latest
+  ```bash
+  rpm-ostree rebase ostree-image-signed:docker://ghcr.io/dillydilly1990/htpc:latest
   ```
 - Reboot again to complete the installation
-  ```
+  ```bash
   systemctl reboot
   ```
 
@@ -60,13 +60,13 @@ The `latest` tag will automatically point to the latest build. That build will s
 
 ## ISO
 
-If build on Fedora Atomic, you can generate an offline ISO with the instructions available [here](https://blue-build.org/how-to/generate-iso/#_top). These ISOs cannot unfortunately be distributed on GitHub for free due to large sizes, so for public projects something else has to be used for hosting.
+If you build on Fedora Atomic, you can generate an offline ISO with the instructions available [here](https://blue-build.org/how-to/generate-iso/#_top). These ISOs cannot unfortunately be distributed on GitHub for free due to large sizes, so for public projects something else has to be used for hosting.
 
 ## Verification
 
 These images are signed with [Sigstore](https://www.sigstore.dev/)'s [cosign](https://github.com/sigstore/cosign). You can verify the signature by downloading the `cosign.pub` file from this repo and running the command for the image you installed:
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/dillydilly1990/bazzite-deck
-cosign verify --key cosign.pub ghcr.io/dillydilly1990/bazzite_htpc
+cosign verify --key cosign.pub ghcr.io/dillydilly1990/laptop
+cosign verify --key cosign.pub ghcr.io/dillydilly1990/htpc
 ```
