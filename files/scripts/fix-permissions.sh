@@ -2,7 +2,7 @@
 
 # Git only stores the executable bit, and sudo ignores sudoers drop-ins that
 # are not 0440, so set the modes explicitly during the build.
-set -oue pipefail
+set -eou pipefail
 
 chmod 0755 /usr/bin/session-switcher
 chmod 0755 /usr/bin/nuvio-flatpak-install
