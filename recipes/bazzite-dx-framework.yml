@@ -35,7 +35,6 @@ modules:
         scope: system
         install:
           - org.mozilla.firefox
-          # - app.irori.Irori
       - scope: user
 
   - type: systemd
