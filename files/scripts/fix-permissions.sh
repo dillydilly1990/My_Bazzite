@@ -9,14 +9,13 @@
 set -euo pipefail
 
 # Custom executables shipped in the image
-install -m 0755 /usr/bin/session-switcher /usr/bin/session-switcher
+chmod 0755 /usr/bin/session-switcher
 if [[ -f /usr/bin/komodo-init-env ]]; then   # laptop tree only
-  install -m 0755 /usr/bin/komodo-init-env  /usr/bin/komodo-init-env
+  chmod 0755 /usr/bin/komodo-init-env
 fi
 
 # Root-owned helpers (reachable via the /usr/local -> /var/usrlocal symlink)
-install -m 0755 /usr/local/sbin/sddm-set-session /usr/local/sbin/sddm-set-session
-install -m 0755 /usr/local/sbin/efi-boot-next    /usr/local/sbin/efi-boot-next
+chmod 0755 /usr/local/sbin/sddm-set-session /usr/local/sbin/efi-boot-next
 
 # Sudoers rule must be exactly 0440 and syntactically valid
 chmod 0440 /etc/sudoers.d/session-switcher
