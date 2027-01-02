@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
-# Post-copy permission fixups.
+# Explicit modes for files copied in by the `files` module, and for files
+# generated later by qylock-themes.sh. Also validates the sudoers rule at
+# build time so a syntax error fails the build instead of breaking sudo
+# on installed systems.
 #
-# Git only stores the executable bit, and sudo ignores sudoers drop-ins that
-# are not mode 0440 -- so everything mode-sensitive is set explicitly here
-# instead of trusting the copy step.
-set -eou pipefail
+# Runs in BOTH images; per-image binaries (komodo-init-env) are touched
+# conditionally since they only exist in one tree.
+set -euo pipefail
 
-# Custom binaries (copied via files/system, or by other modules)
-chmod 0755 /usr/bin/session-switcher
-chmod 0755 /usr/bin/nuvio-flatpak-install
+# Custom executables shipped in the image
+install -m 0755 /usr/bin/session-switcher /usr/bin/session-switcher
+if [[ -f /usr/bin/komodo-init-env ]]; then   # laptop tree only
+  install -m 0755 /usr/bin/komodo-init-env  /usr/bin/komodo-init-env
+fi
 
-# Root-owned helpers used by session-switcher's passwordless sudo rule
-chmod 0755 /usr/local/sbin/sddm-set-session
-chmod 0755 /usr/local/sbin/efi-boot-next
+# Root-owned helpers (reachable via the /usr/local -> /var/usrlocal symlink)
+install -m 0755 /usr/local/sbin/sddm-set-session /usr/local/sbin/sddm-set-session
+install -m 0755 /usr/local/sbin/efi-boot-next    /usr/local/sbin/efi-boot-next
 
-# Sudoers drop-in: must be 0440 or sudo silently ignores the rule.
+# Sudoers rule must be exactly 0440 and syntactically valid
 chmod 0440 /etc/sudoers.d/session-switcher
-
-# Syntax-check the rule at BUILD time: a bad rule fails the image build
-# instead of breaking passwordless sudo (or sudo entirely) on real machines.
 visudo -cf /etc/sudoers.d/session-switcher
+
+# SDDM themes (also set inside qylock-themes.sh; harmless to repeat)
+chmod -R a+rX /usr/share/sddm/themes 2>/dev/null || true

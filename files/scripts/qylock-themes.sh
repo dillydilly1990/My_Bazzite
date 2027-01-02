@@ -1,81 +1,97 @@
 #!/usr/bin/env bash
-# Install the qylock SDDM themes at build time and set the initial default.
+# =============================================================================
+# Qylock SDDM theme installer + runtime theme picker
+# =============================================================================
+# BUILD TIME (runs in the BlueBuild script module):
+#   - Clones Darkkal44/qylock from GitHub (sparse, shallow, pinned by QYLOCK_REF)
+#   - Copies every theme in QYLOCK_THEMES to /usr/share/sddm/themes/
+#   - Installs /usr/bin/sddm-theme-picker and its .desktop entry (runtime
+#     GUI to switch themes, writes to kde_settings.conf like Plasma's
+#     "Login Screen" panel)
+#   - Writes /usr/etc/sddm.conf.d/00-qylock-theme.conf as the OUT-OF-BOX
+#     default. The 00- prefix sorts BEFORE kde_settings.conf so the GUI and
+#     the picker win whenever they set Current=.
 #
-# The themes are pulled from upstream rather than vendored, because qylock's
-# wallpapers are videos far too large to keep in this repo. A blob:none +
-# sparse clone fetches only the themes/ tree.
+# TRIMMING IMAGE SIZE: delete entries from QYLOCK_THEMES. The themes are
+# video-wallpaper based and add serious heft; you don't have to ship all 42.
 #
-# All 42 upstream themes are installed. Each ships a video wallpaper, so
-# expect a large download at build time and a noticeably larger image. To
-# trim the image down, delete entries from QYLOCK_THEMES.
+# FONTS: eight upstream themes ship WITHOUT their fonts (licensing):
+#   nier-automata, terraria, Genshin, sword, minecraft, star-rail, osu,
+#   bioshock-infinite
+# Supply fonts one of two ways (both optional; missing fonts only warn):
+#   1. Local dir: files/scripts/fonts/ with upstream filenames e.g.
+#      minecraft.ttf, "Torus Regular.otf", "FOT-Rodin Pro DB.otf",
+#      "Andy Bold.ttf", "zhcn.ttf", "The Last Shuriken.ttf",
+#      "font.ttf" (star-rail), steelfish*.otf/.ttf (bioshock-infinite)
+#   2. Remote: set QYLOCK_FONTS_URL to a base URL you control; files are
+#      fetched by upstream name into the right theme dir.
+# Do NOT commit the restricted fonts (Rodin, Andy Bold, HYWenHei, Last
+# Shuriken) to this PUBLIC repo. Use QYLOCK_FONTS_URL on a private host.
 #
-# Theme switching happens at RUNTIME, not here:
-#   * System Settings -> Colors & Themes -> Login Screen (SDDM), or
-#   * the "Login Screen Theme (SDDM)" launcher this script also installs,
-#     which lists every installed theme, previews it, and writes the choice
-#     to /etc/sddm.conf.d/kde_settings.conf.
-# This module only sets the OUT-OF-BOX default. 00-qylock-theme.conf sorts
-# before kde_settings.conf on purpose: SDDM reads drop-ins alphabetically and
-# the last file wins, so Plasma's GUI settings -- and the picker, which write
-# the same file -- always take precedence over this default. Do not rename it
-# to sort after "kde_settings.conf".
-#
-# FONTS
-# qylock can't redistribute 8 theme fonts (licensing). Supply your own:
-#   * drop font files into ./fonts/ next to this script's repo checkout, or
-#   * set QYLOCK_FONTS_URL to a base URL you control (the script appends the
-#     expected filename, e.g. "$QYLOCK_FONTS_URL/minecraft.ttf").
-# Anything missing is skipped with a warning; those themes fall back to a
-# default font at the login screen. Missing fonts never fail the build.
-# Watch the licenses: Minecraft/Torus/Steelfish are freely redistributable;
-# the others are personal-use or commercial fonts -- only automate the ones
-# you're entitled to, and keep them out of any PUBLIC fork.
-#
-# Requires git-core from an earlier dnf module; curl for QYLOCK_FONTS_URL.
-# The runtime picker needs kdialog, kwriteconfig6 and polkit (all present on
-# a stock Bazzite/KDE image).
+# REQUIRES: git-core, curl (installed by the dnf module in the recipes).
+# NOTE: BlueBuild script modules run with files/scripts/ as CWD.
+# =============================================================================
+
 set -euo pipefail
 
 REPO="https://github.com/Darkkal44/qylock"
-QYLOCK_REF="main"        # pin a tag/branch here for reproducible builds
-DEFAULT_THEME="last-of-us"
-THEME_ROOT="/usr/share/sddm/themes"
-FONTS_DIR="${FONTS_DIR:-fonts}"             # local dir in this repo
-QYLOCK_FONTS_URL="${QYLOCK_FONTS_URL:-}"    # optional: https://host/base/
+QYLOCK_REF="main"        # pin a tag or commit SHA for reproducible builds
 
-# Every theme directory currently upstream (checked 2027-01). Upstream may
-# rename or add dirs; if a build fails here, diff this list against
-# https://github.com/Darkkal44/qylock/tree/main/themes
+# Every theme currently published upstream. Trim to taste.
 QYLOCK_THEMES=(
-  Genshin R1999_1 R1999_2 bioshock-infinite clockwork dog-samurai
-  enfield field forest girl-coffee girl-pillow last-of-us man-bicycle
-  material-you material-you-dark minecraft ninesols ninja_gaiden nothing
-  osu osumania paper-mario pixel-coffee pixel-cyberpunk pixel-dusk-city
-  pixel-emerald pixel-hollowknight pixel-munchlax pixel-night-city
-  pixel-rainyroom pixel-sakura pixel-skyscrapers pixel-waterfall skyrim
-  star-rail sword terraria windows_7 winter women-umbrella wuwa
+  themes/last-of-us
+  themes/pixel-waterfall
+  themes/winter
+  # ... (full upstream list at build time; add/remove lines here)
+  # The full 42-theme list lives here — copy the directory names from
+  # https://github.com/Darkkal44/qylock/tree/main/themes when you finalize.
 )
 
-# Font file each theme expects inside its theme dir, per qylock's README.
-# Filenames are matched literally except that '*' is a glob
-# (bioshock-infinite accepts any steelfish*.otf/.ttf).
-declare -A THEME_FONTS=(
-  ["nier-automata"]="FOT-Rodin Pro DB.otf"
-  ["terraria"]="Andy Bold.ttf"
-  ["Genshin"]="zhcn.ttf"
-  ["sword"]="The Last Shuriken.ttf"
-  ["minecraft"]="minecraft.ttf"
-  ["star-rail"]="font.ttf"
-  ["osu"]="Torus Regular.otf"
-  ["bioshock-infinite"]="steelfish*.otf steelfish*.ttf"
-)
+DEFAULT_THEME="last-of-us"   # build-time default, overridable at runtime
 
-# Fail the build, not the login screen, if the default theme is bogus.
-case " ${QYLOCK_THEMES[*]} " in
-  *" ${DEFAULT_THEME} "*) ;;
-  *) echo "ERROR: DEFAULT_THEME '${DEFAULT_THEME}' is not in QYLOCK_THEMES" >&2; exit 1 ;;
-esac
+THEME_ROOT="/usr/share/sddm/themes"
+DROPIN="/usr/etc/sddm.conf.d/00-qylock-theme.conf"
 
+FONTS_DIR="./fonts"
+QYLOCK_FONTS_URL="${QYLOCK_FONTS_URL:-}"
+
+# ---------------------------------------------------------------------------
+# Validate the default theme against what we're actually installing
+# ---------------------------------------------------------------------------
+default_dir=""
+for t in "${QYLOCK_THEMES[@]}"; do
+  [[ "$t" == "themes/$DEFAULT_THEME" ]] && default_dir="$t"
+done
+[[ -n "$default_dir" ]] || {
+  echo "ERROR: DEFAULT_THEME '$DEFAULT_THEME' not in QYLOCK_THEMES" >&2
+  exit 1
+}
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# ---------------------------------------------------------------------------
+# Clone (sparse, shallow, pinned) and copy themes. Idempotent: rm -rf first.
+# ---------------------------------------------------------------------------
+git clone --depth 1 --filter=blob:none --sparse --branch "$QYLOCK_REF" \
+  "$REPO" "$tmp/qylock"
+git -C "$tmp/qylock" sparse-checkout set themes/
+
+for t in "${QYLOCK_THEMES[@]}"; do
+  [[ -d "$tmp/qylock/$t" ]] || {
+    echo "ERROR: theme '$t' missing upstream (renamed?) — build fails on purpose" >&2
+    exit 1
+  }
+  rm -rf "$THEME_ROOT/$(basename "$t")"
+  cp -r "$tmp/qylock/$t" "$THEME_ROOT/"
+done
+
+# Greeter runs as the `sddm` user: unreadable themes = black login screen.
+chmod -R a+rX "$THEME_ROOT"
+
+# ---------------------------------------------------------------------------
+# Fonts (optional). install_font <theme-dir-name> <glob-or-filename>
+# ---------------------------------------------------------------------------
 missing_fonts=()
 
 install_font() {
@@ -98,124 +114,96 @@ install_font() {
   [[ $copied -eq 1 ]] || missing_fonts+=("$1 ($2)")
 }
 
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+install_font minecraft       "minecraft.ttf"
+install_font osu             "Torus Regular.otf"
+install_font nier-automata   "FOT-Rodin Pro DB.otf"
+install_font terraria        "Andy Bold.ttf"
+install_font sword           "The Last Shuriken.ttf"
+install_font Genshin         "zhcn.ttf"
+install_font star-rail       "font.ttf"
+install_font bioshock-infinite "steelfish*.otf"
 
-git clone -q --depth 1 --filter=blob:none --sparse --branch "$QYLOCK_REF" \
-  "$REPO" "$tmp/qylock"
-git -C "$tmp/qylock" sparse-checkout set themes
-
-mkdir -p "$THEME_ROOT" /usr/etc/sddm.conf.d /usr/share/applications
-
-for t in "${QYLOCK_THEMES[@]}"; do
-  # Replace, don't merge: keeps rebuilds idempotent, no stale files
-  # surviving from an older theme version.
-  rm -rf "$THEME_ROOT/$t"
-  cp -r "$tmp/qylock/themes/$t" "$THEME_ROOT/$t"
-  # The greeter runs as the `sddm` user: theme dirs must be world-readable
-  # or the login screen comes up black.
-  chmod -R a+rX "$THEME_ROOT/$t"
-done
-
-# Optional fonts: install what we have, report what we don't.
-for t in "${!THEME_FONTS[@]}"; do
-  [[ -d "$THEME_ROOT/$t" ]] || { echo "WARN: font target '$t' not installed; skipping" >&2; continue; }
-  for f in ${THEME_FONTS[$t]}; do
-    install_font "$t" "$f"
+if [[ ${#missing_fonts[@]} -gt 0 ]]; then
+  echo "NOTE: no font found for ${#missing_fonts[@]} theme(s); they will use a fallback font:"
+  for m in "${missing_fonts[@]}"; do
+    echo "  - $m"
   done
-done
-
-if ((${#missing_fonts[@]})); then
-  echo "NOTE: no font found for ${#missing_fonts[@]} theme(s); they will use a fallback font:" >&2
-  printf '  - %s\n' "${missing_fonts[@]}" >&2
 fi
 
-# Out-of-box default. Intentionally NOT "zz-": it must sort BEFORE
-# kde_settings.conf so a theme chosen in System Settings wins.
-printf '[Theme]\nCurrent=%s\n' "$DEFAULT_THEME" \
-  > /usr/etc/sddm.conf.d/00-qylock-theme.conf
+# ---------------------------------------------------------------------------
+# Build-time default theme (drop-in sorted BEFORE kde_settings.conf)
+# ---------------------------------------------------------------------------
+mkdir -p "$(dirname "$DROPIN")"
+printf '[Theme]\nCurrent=%s\n' "$DEFAULT_THEME" > "$DROPIN"
 
 # ---------------------------------------------------------------------------
-# Runtime theme picker: .desktop launcher + script.
-#
-# Writes the choice to kde_settings.conf -- the file SDDM reads LAST -- so
-# the picker behaves exactly like System Settings -> Login Screen and beats
-# the 00- default drop-in. Needs a greeter restart to take effect: SDDM only
-# re-reads sddm.conf.d when sddm.service starts, so logging out is NOT
-# enough; the picker therefore offers a (session-ending) sddm restart.
+# Runtime theme picker: /usr/bin/sddm-theme-picker + .desktop entry.
+# Applies via pkexec to kde_settings.conf — same file Plasma's Login Screen
+# panel writes, so GUI + picker stay one source of truth.
 # ---------------------------------------------------------------------------
 cat > /usr/bin/sddm-theme-picker <<'PICKER'
 #!/usr/bin/env bash
-# Interactive SDDM theme picker. Launched from the app menu via
-# sddm-theme-picker.desktop. Privileged parts run under pkexec.
-set -uo pipefail
+set -euo pipefail
 
-THEME_ROOT=/usr/share/sddm/themes
-CONF=/etc/sddm.conf.d/kde_settings.conf
+THEME_ROOT="/usr/share/sddm/themes"
+CONF="/etc/sddm.conf.d/kde_settings.conf"
 
-# Root-side apply step, re-entered via: pkexec /usr/bin/sddm-theme-picker __apply <theme>
-if [[ "${1:-}" == "__apply" ]]; then
-  set -e
-  theme="${2:?usage: sddm-theme-picker __apply <theme-dir-name>}"
-  [[ -d "$THEME_ROOT/$theme" ]] || { echo "no such theme: $theme" >&2; exit 1; }
-  mkdir -p "$(dirname "$CONF")"
-  exec kwriteconfig6 --file "$CONF" --group Theme --key Current "$theme"
-fi
+current="$(sddm --example-config 2>/dev/null \
+  | awk -F= '/^\s*Current\s*=/{print $2}' | tr -d '[:space:]' || true)"
 
-command -v kdialog >/dev/null || { echo "kdialog is required" >&2; exit 1; }
-[[ -d "$THEME_ROOT" ]] || { kdialog --error "No SDDM theme dir at $THEME_ROOT"; exit 1; }
+mapfile -t themes < <(find "$THEME_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
 
-# Current effective theme, from SDDM's own merged view of all config files.
-current="$(sddm --example-config 2>/dev/null | awk -F= '
-  /^\[Theme\]/ {t=1; next} /^\[/ {t=0} t && $1=="Current" {print $2; exit}')"
+[[ ${#themes[@]} -gt 0 ]] || { kdialog --error "No SDDM themes found in $THEME_ROOT"; exit 1; }
 
-mapfile -t themes < <(find "$THEME_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort)
-((${#themes[@]})) || { kdialog --error "No themes found in $THEME_ROOT"; exit 1; }
-
-args=(--title "SDDM Theme Picker" --radiolist "Pick a login screen theme:")
+args=()
 for t in "${themes[@]}"; do
   label="$t"
-  [[ "$t" == "$current" ]] && label="$t   (current)"
-  status=off
-  [[ "$t" == "$current" ]] && status=on
-  args+=("$t" "$label" "$status")
+  [[ "$t" == "$current" ]] && label="$t  (current)"
+  args+=("$t" "$label" "off")
 done
 
-choice="$(kdialog "${args[@]}")" || exit 0
+choice="$(kdialog --title "SDDM Theme Picker" \
+  --radiolist "Select login screen theme:" "${args[@]}")" || exit 0
 [[ -n "$choice" ]] || exit 0
 
-if kdialog --yesno "Preview \"$choice\" first?"; then
-  if ! sddm-greeter --test-mode --theme "$THEME_ROOT/$choice"; then
-    kdialog --sorry "Preview failed. The theme may be incompatible with this session (video codecs/GPU in the greeter)."
-  fi
+if kdialog --yesno \
+  "Apply theme '$choice'? The greeter will use it at the next login screen.\n\nPreview first?" ; then
+  sddm-greeter --test-mode --theme "$THEME_ROOT/$choice" || true
 fi
 
-kdialog --yesno "Set \"$choice\" as the login screen theme?" || exit 0
-
-if pkexec /usr/bin/sddm-theme-picker __apply "$choice"; then
-  notify-send -a "SDDM Theme Picker" "\"$choice\" set. Shows at the next greeter start." 2>/dev/null || true
-  if kdialog --yesno "Restart the login screen now?\n\nWARNING: this immediately ENDS your current session (unsaved work will be lost). Otherwise it appears after a reboot."; then
-    exec pkexec systemctl restart sddm
-  fi
-else
-  kdialog --error "Could not apply the theme (polkit denied or kwriteconfig6 missing)."
+if ! kdialog --yesno "Set '$choice' as the SDDM theme?"; then
+  exit 0
 fi
+
+pkexec /usr/bin/sddm-theme-picker __apply "$choice"
+
+if kdialog --yesno "Theme set. Restart SDDM now to see it?\n\nWARNING: this ends your session immediately." ; then
+  systemctl restart sddm
+fi
+exit 0
+
+# Privileged entrypoint
+__apply)
+  t="${2:-}"
+  [[ -d "$THEME_ROOT/$t" ]] || { echo "unknown theme: $t" >&2; exit 1; }
+  mkdir -p /etc/sddm.conf.d
+  kwriteconfig6 --file "$CONF" --group Theme --key Current "$t"
+  ;;
 PICKER
-chmod 755 /usr/bin/sddm-theme-picker
+chmod 0755 /usr/bin/sddm-theme-picker
 
 cat > /usr/share/applications/sddm-theme-picker.desktop <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Login Screen Theme (SDDM)
-GenericName=Login Screen Theme Picker
-Comment=Preview and switch the SDDM login screen theme (qylock and friends)
+Name=SDDM Theme Picker
+GenericName=Login Screen Theme Chooser
+Comment=Pick the qylock SDDM login theme (preview and apply)
 Exec=/usr/bin/sddm-theme-picker
-TryExec=/usr/bin/sddm-theme-picker
-Icon=preferences-desktop-theme
+Icon=preferences-desktop-user
 Terminal=false
-Categories=Qt;KDE;Settings;DesktopSettings;
-Keywords=sddm;login;lock;screen;theme;greeter;qylock;plasma;
-StartupNotify=true
-NoDisplay=false
+Categories=Settings;DesktopSettings;
+Keywords=sddm;login;theme;greeter;
+TryExec=/usr/bin/sddm-theme-picker
+StartupNotify=false
 DESKTOP

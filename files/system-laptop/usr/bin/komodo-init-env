@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# komodo-init-env — generate /opt/stacks/komodo/core.env on first boot.
+# Secrets are NEVER baked into the (public) image: they are generated here,
+# on the machine, once, with openssl, and persist in /var/opt (via the
+# /opt symlink) across updates. Mode 0600 root-owned.
+#
+# Retrieve the generated admin credentials after first boot with:
+#   sudo cat /opt/stacks/komodo/core.env
+set -euo pipefail
+
+env=/opt/stacks/komodo/core.env
+
+if [[ -e "$env" ]]; then
+  exit 0   # secrets already exist — never regenerate, rotation is manual
+fi
+
+umask 077
+mkdir -p /opt/stacks/komodo /var/lib/komodo-backups
+
+cat > "$env" <<EOF
+# Generated $(date -u +%Y-%m-%dT%H:%M:%SZ) by komodo-init-env. Do not commit.
+# Pin a version instead of tracking the rolling "2" tag:
+COMPOSE_KOMODO_IMAGE_TAG=2
+COMPOSE_KOMODO_BACKUPS_PATH=/var/lib/komodo-backups
+
+# Database (FerretDB/Postgres) credentials
+KOMODO_DATABASE_USERNAME=admin
+KOMODO_DATABASE_PASSWORD=$(openssl rand -hex 16)
+
+# Core secrets
+KOMODO_JWT_SECRET=$(openssl rand -hex 24)
+KOMODO_WEBHOOK_SECRET=$(openssl rand -hex 16)
+
+# Shared Core <-> Periphery passkey (paste into the HTPC's periphery.env
+# when you pair the server; get it from Core UI or from this file)
+KOMODO_PASSKEY=$(openssl rand -hex 24)
+
+# Initial web UI login (change after first login!)
+KOMODO_INIT_ADMIN_USERNAME=admin
+KOMODO_INIT_ADMIN_PASSWORD=$(openssl rand -base64 18)
+EOF
+
+chmod 0600 "$env"
+echo "Komodo core.env generated at $env"

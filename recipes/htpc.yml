@@ -1,44 +1,49 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
-name: htpc # <-- MUST be lowercase to satisfy OCI registry standards
+name: htpc # MUST be lowercase to satisfy OCI registry standards
 description: Custom HTPC OS
 
 base-image: ghcr.io/ublue-os/bazzite-dx
 image-version: stable
 
 modules:
-  # Copy files/system/ onto the image: sudoers drop-in, root helpers
-  # (sddm-set-session, efi-boot-next), session-switcher + .desktop.
-  # REMEMBER: git must track the exec bit on files under usr/local/sbin
-  # and usr/bin (chmod +x + git update-index --chmod=+x before committing).
+  # File trees:
+  #      files/system/        -> SHARED: sddm drop-in, sudoers rule, switcher,
+  #                              root helpers (via /usr/local symlink)
+  #      files/system-htpc/   -> HTPC: media stacks + Komodo Periphery agent
   - type: files
     files:
       - source: system
         destination: /
+      - source: system-htpc
+        destination: /
 
+  # SDDM stack + qylock themes (matches laptop; without the mask, Fedora 44's
+  # Plasma Login Manager wins the display-manager alias and qylock never runs)
   - type: dnf
     repos:
       files:
         - https://packages.irori.app/irori.repo
     install:
       packages:
-        - irori
-        # Optional: include if published in the Fedora repo for your release
-        - irori-session
-
-  - type: dnf
-    install:
-      packages:
         - micro
         - syncthing
-        - git-core              # needed by qylock-themes.sh at build time
-        - curl                  # only needed if QYLOCK_FONTS_URL is used
-        # SDDM stack: Fedora 44 defaulted to Plasma Login Manager, which
-        # cannot load qylock QML themes. Mask plasmalogin below.
+        - git-core                 # needed by qylock-themes.sh at build time
+        - curl                     # needed by qylock-themes.sh font fetching
+        - irori
+        - irori-session
+        - plasma-bigscreen
+        - plasma-bigscreen-wayland
+        - plasma-nano
         - sddm
-        - sddm-kcm              # "Login Screen" page in System Settings
+        - sddm-kcm
         - sddm-wayland-plasma
+        - podman-compose           # compose provider for container stacks (Komodo-ready)
 
-  # Build-time scripts: fix modes first, then install qylock themes + picker.
+  # Media server stacks: baked as compose files under /opt/stacks (persistent).
+  # Managed standalone (podman-compose) now, by Komodo Periphery later — the
+  # stack-prep service creates their data dirs at boot.
+  # NOTE: /dev/dri in ether's compose assumes Intel/AMD GPU present at runtime.
+
   - type: script
     scripts:
       - fix-permissions.sh
@@ -56,11 +61,12 @@ modules:
   - type: systemd
     system:
       masked:
-        - plasmalogin.service   # keep SDDM (qylock themes + session switcher)
+        - plasmalogin.service
       enabled:
-        - sddm.service          # display manager
-        - tailscaled.service    # Core secure virtual mesh engine daemon
-        - nuvio-flatpak-install.service   # One-time Nuvio Flatpak install on first boot
+        - sddm.service
+        - tailscaled.service
+        - nuvio-flatpak-install.service
+        - stack-prep.service       # creates /var/lib/{ether,masqueradarr} + /etc/komodo
     user:
       enabled:
-        - syncthing.service     # User-space home directory mirror process
+        - syncthing.service

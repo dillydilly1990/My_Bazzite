@@ -1,0 +1,9 @@
+[Unit]
+Description=Create data dirs for container stacks (idempotent)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash -c 'mkdir -p /var/lib/ether/config /var/lib/ether/cache /var/lib/masqueradarr /etc/komodo && chown 1000:1000 /var/lib/masqueradarr'
+
+[Install]
+WantedBy=multi-user.target

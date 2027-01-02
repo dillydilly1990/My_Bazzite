@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# efi-boot-next -- one-shot EFI next-boot (root-owned helper)
-# Called by session-switcher via the passwordless sudoers rule.
+# efi-boot-next — one-shot EFI next-boot (root-owned helper)
+# Validates its single argument as exactly 4 hex digits before running
+# efibootmgr, so the sudoers rule can allowlist it without wildcards.
 set -euo pipefail
-[[ "$1" =~ ^[0-9A-Fa-f]{4}$ ]] || { echo "expected 4-hex-digit boot number" >&2; exit 1; }
+
+[[ "${1:-}" =~ ^[0-9A-Fa-f]{4}$ ]] || {
+  echo "expected 4-hex-digit boot number" >&2
+  exit 1
+}
+
 exec /usr/sbin/efibootmgr -n "$1"

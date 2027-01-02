@@ -1,0 +1,27 @@
+# Komodo Periphery — the agent Core manages servers through. Runs against
+# the ROOTFUL Podman socket (mounted at the docker-standard path inside).
+# Socket access is root-equivalent on the host: acceptable here because the
+# HTPC is a single-purpose appliance; would NOT be on a multi-user desktop.
+#
+# Path-parity mounts (upstream requirement — same path inside and out):
+#   /etc/komodo  : Periphery root dir (repos, etc.)
+#   /opt/stacks  : lets this agent manage the ether/masqueradarr stacks later
+
+services:
+  periphery:
+    image: ghcr.io/moghtech/komodo-periphery:${COMPOSE_PERIPHERY_IMAGE_TAG:-2}
+    init: true
+    labels:
+      komodo.skip: ""
+    restart: unless-stopped
+    env_file:
+      - ./periphery.env
+    volumes:
+      - /run/podman/podman.sock:/var/run/docker.sock
+      - /proc:/proc                  # lets Periphery see host processes
+      - /etc/komodo:/etc/komodo
+      - /opt/stacks:/opt/stacks
+    # Pairing: Core reaches Periphery on 8120. Over Tailscale you can leave
+    # this unpublished and dial the tailnet address; to dial from LAN, uncomment:
+    # ports:
+    #   - "8120:8120"

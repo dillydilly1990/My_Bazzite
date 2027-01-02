@@ -1,0 +1,63 @@
+# Komodo Core — control plane: web UI, API, deployment orchestration.
+# Adapted from upstream compose/ferretdb.compose.yaml (FerretDB flavor:
+# Postgres with a MongoDB-compatible adapter) for rootful Podman.
+# Web UI: http://laptop:9120
+#
+# NOTE on env interpolation: the ${...} references below are filled at
+# DEPLOY time from core.env — pass it explicitly:
+#   cd /opt/stacks/komodo && podman-compose --env-file core.env up -d
+#
+# Labels: komodo.skip prevents Komodo's "StopAllContainers" from stopping
+# Komodo itself. Officially used by upstream compose files.
+
+services:
+  postgres:
+    image: ghcr.io/ferretdb/postgres-documentdb:16   # PIN: updates can be breaking
+    labels:
+      komodo.skip: ""
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${KOMODO_DATABASE_PASSWORD}
+      POSTGRES_DB: komodo
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  ferretdb:
+    image: ghcr.io/ferretdb/ferretdb:2
+    labels:
+      komodo.skip: ""
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      FERRETDB_POSTGRESQL_URL: postgres://postgres:${KOMODO_DATABASE_PASSWORD}@postgres:5432/komodo
+    volumes:
+      - ferretdb-state:/state
+
+  core:
+    image: ghcr.io/moghtech/komodo-core:${COMPOSE_KOMODO_IMAGE_TAG:-2}
+    init: true
+    labels:
+      komodo.skip: ""
+    restart: unless-stopped
+    depends_on:
+      - ferretdb
+    ports:
+      - "9120:9120"
+    env_file:
+      - ./core.env
+    environment:
+      KOMODO_DATABASE_ADDRESS: ferretdb:27017
+      KOMODO_DATABASE_USERNAME: ${KOMODO_DATABASE_USERNAME}
+      KOMODO_DATABASE_PASSWORD: ${KOMODO_DATABASE_PASSWORD}
+    volumes:
+      - keys:/config/keys          # Core/Periphery communication keys
+      - repo-cache:/repo-cache     # cache for repo latest-commit hashes
+      - /var/lib/komodo-backups:/backups
+
+volumes:
+  postgres-data:
+  ferretdb-state:
+  keys:
+  repo-cache:

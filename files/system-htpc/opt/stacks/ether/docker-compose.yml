@@ -1,0 +1,19 @@
+# Ether — media server that holds no media (TMDB catalogue on demand).
+# Host networking required: Plex apps discover via GDM (UDP 32410-32414),
+# remote access configures the router with UPnP.
+# Web UI: http://htpc:32400 (moves to 32450 if Plex occupies 32400).
+services:
+  ether:
+    image: ghcr.io/braedonsaunders/ether:latest   # pin @sha256 for reproducibility
+    container_name: ether
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: Etc/UTC
+      # ETHER_PORT: "32800"            # if something else owns 32400
+      # ETHER_PUBLIC_URL: "https://..." # behind a reverse proxy
+    volumes:
+      - /var/lib/ether/config:/config:Z   # config.json, database, identity
+      - /var/lib/ether/cache:/cache:Z     # preload cache: grows (32GiB..TiB-scale)
+    devices:
+      - /dev/dri:/dev/dri                 # Intel/AMD VAAPI / QuickSync transcode
