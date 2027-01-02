@@ -27,7 +27,6 @@ jobs:
       matrix:
         recipe:
           # !! Add your recipes here
-          - bazzite-deck.yml
           - bazzite-dx-htpc.yml
           - bazzite-dx-framework.yml
     steps:
