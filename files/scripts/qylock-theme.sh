@@ -10,7 +10,7 @@ set -euo pipefail
 
 REPO="https://github.com/Darkkal44/qylock"
 THEMES="themes/last-of-us themes/pixel-waterfall themes/winter"
-SEEK="pixel-waterfall"   # <-- change this to switch login theme
+SEEK="last-of-us"   # <-- change this to switch login theme
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
