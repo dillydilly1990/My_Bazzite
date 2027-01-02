@@ -11,11 +11,6 @@ modules:
       - source: system
         destination: /
 
-  - type: script
-    scripts:
-      - fix-permissions.sh
-      - qylock-theme.sh
-
   - type: dnf
     repos:
       files:
@@ -28,6 +23,11 @@ modules:
         - irori
         # Optional: include if published in the Fedora repo for your release
         - irori-session
+
+  - type: script
+    scripts:
+      - fix-permissions.sh
+      - qylock-theme.sh
 
   - type: default-flatpaks
     configurations:
