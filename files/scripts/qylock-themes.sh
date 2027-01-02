@@ -79,23 +79,23 @@ esac
 missing_fonts=()
 
 install_font() {
-  local theme="$1" fname="$2" dest="$THEME_ROOT/$theme"
+  local dest="$THEME_ROOT/$1"
   local copied=0 src
 
   if [[ -n "$QYLOCK_FONTS_URL" ]]; then
-    if curl -fsSL --retry 3 "${QYLOCK_FONTS_URL%/}/$fname" -o "$dest/$fname"; then
-      chmod a+r "$dest/$fname"
+    if curl -fsSL --retry 3 "${QYLOCK_FONTS_URL%/}/$2" -o "$dest/$2"; then
+      chmod a+r "$dest/$2"
       copied=1
     fi
-  elif compgen -G "$FONTS_DIR/$fname" >/dev/null; then
-    for src in $FONTS_DIR/$fname; do
+  elif compgen -G "$FONTS_DIR/$2" >/dev/null; then
+    for src in $FONTS_DIR/$2; do
       cp "$src" "$dest/"
       chmod a+r "$dest/$(basename "$src")"
       copied=1
     done
   fi
 
-  [[ $copied -eq 1 ]] || missing_fonts+=("$theme ($fname)")
+  [[ $copied -eq 1 ]] || missing_fonts+=("$1 ($2)")
 }
 
 tmp="$(mktemp -d)"
