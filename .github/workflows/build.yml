@@ -27,8 +27,8 @@ jobs:
       matrix:
         recipe:
           # !! Add your recipes here
-          - bazzite-dx-htpc.yml
-          - bazzite-dx-framework.yml
+          - htpc.yml
+          - laptop.yml
     steps:
       # the build is fully handled by the reusable github action
       - name: Build Custom Image
