@@ -80,6 +80,7 @@ modules:
         install:
           - org.mozilla.firefox
           - org.freecad.FreeCAD
+          - io.podman_desktop.PodmanDesktop
       - scope: user
 
   # 5. Service management at build time.
@@ -93,11 +94,9 @@ modules:
         - sddm.service              # display manager (reads qylock themes)
         - tailscaled.service        # Tailscale mesh VPN daemon
         - nuvio-flatpak-install.service  # one-time Nuvio flatpak install
-        - komodo-prep.service
         - komodo-secrets.service
         - komodo-up.service
         - komodo-update.timer
-        - komodo-prep.service       # creates /var/lib/komodo-backups
         - komodo-secrets.service    # first-boot: generate Core secrets in /opt/stacks/komodo
     user:
       enabled:
