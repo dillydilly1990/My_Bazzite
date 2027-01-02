@@ -17,15 +17,17 @@ modules:
         - https://packages.irori.app/irori.repo
     install:
       packages:
-        - plasma-bigscreen
-        - plasma-bigscreen-wayland
-        - plasma-nano
         - micro
         - syncthing
         - git-core
         - irori
-        # Optional: include if published in the Fedora repo for your release
         - irori-session
+        - plasma-bigscreen
+        - plasma-bigscreen-wayland
+        - plasma-nano
+        - sddm
+        - sddm-kcm
+        - sddm-wayland-plasma
 
   - type: script
     scripts:
