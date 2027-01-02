@@ -38,6 +38,7 @@ modules:
         scope: system
         install:
           - org.mozilla.firefox
+          - org.freecad.FreeCAD
       - scope: user
 
   - type: systemd
