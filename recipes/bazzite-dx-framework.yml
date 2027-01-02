@@ -17,6 +17,9 @@ modules:
         - https://packages.irori.app/irori.repo
     install:
       packages:
+        - plasma-bigscreen
+        - plasma-bigscreen-wayland
+        - plasma-nano
         - micro
         - syncthing
         - git-core
