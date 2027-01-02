@@ -1,1 +1,3 @@
-%wheel ALL=(root) NOPASSWD: /usr/bin/tee /etc/plasmalogin.conf, /usr/bin/efibootmgr -n *, /usr/bin/systemctl reboot
+# Passwordless access for the Session & Boot Switcher (members of wheel).
+# The helpers validate their own arguments; no broad wildcards here.
+%wheel ALL=(root) NOPASSWD: /usr/local/sbin/sddm-set-session, /usr/local/sbin/efi-boot-next, /usr/bin/systemctl reboot

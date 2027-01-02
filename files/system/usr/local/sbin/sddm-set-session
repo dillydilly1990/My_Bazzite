@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# sddm-set-session -- set SDDM autologin session+user (root-owned helper)
+# Called by session-switcher via the passwordless sudoers rule.
+set -euo pipefail
+session="$1"; user="$2"
+conf=/etc/sddm.conf.d/kde_settings.conf
+# validate: must be an existing session .desktop file
+[[ -e "/usr/share/wayland-sessions/$session" || -e "/usr/share/xsessions/$session" ]] || { echo "unknown session: $session" >&2; exit 1; }
+[[ "$user" =~ ^[a-z_][a-z0-9_-]*\$?$ ]] || { echo "bad username" >&2; exit 1; }
+mkdir -p /etc/sddm.conf.d
+kwriteconfig6 --file "$conf" --group Autologin --key User "$user"
+kwriteconfig6 --file "$conf" --group Autologin --key Session "$session"
+kwriteconfig6 --file "$conf" --group Autologin --key Relogin "true"

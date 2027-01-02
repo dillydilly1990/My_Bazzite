@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
 
 # Image name — must be lowercase for the OCI registry.
-# Published as ghcr.io/dillydilly1990/bazzite_dx_framework
+# Published as ghcr.io/dillydilly1990/laptop
 name: laptop
 description: Custom Laptop OS
 
@@ -12,9 +12,12 @@ image-version: stable
 
 modules:
   # 1. Copy everything under files/system/ onto the image filesystem.
-  #    Currently provides:
-  #      files/scripts/*.sh                  -> run by the script module below
-  #      files/system/etc/...               -> mutable-layer config (e.g. sddm.conf.d)
+  #    Provides:
+  #      files/system/etc/...                  -> config drop-ins (sudoers, etc.)
+  #      files/system/usr/local/sbin/*         -> root helpers (sddm-set-session,
+  #                                               efi-boot-next)
+  #      files/system/usr/bin/session-switcher -> session/boot switcher
+  #      files/system/usr/share/applications/  -> .desktop launchers
   #    Anything added under files/system/<path> lands at /<path>.
   - type: files
     files:
@@ -22,8 +25,9 @@ modules:
         destination: /
 
   # 2. Packages. One module so dependency order is resolved in one go.
-  #    git-core is required BEFORE the script module: qylock-theme.sh
-  #    clones the qylock repo at build time.
+  #    git-core is required BEFORE the script module: qylock-themes.sh
+  #    clones the qylock repo at build time. curl is only needed if
+  #    QYLOCK_FONTS_URL is set, but is harmless to have.
   #    sddm + sddm-kcm + sddm-wayland-plasma restore SDDM, which Fedora 44
   #    dropped in favour of Plasma Login Manager. sddm-kcm brings back the
   #    "Login Screen" page in System Settings for switching qylock themes.
@@ -40,7 +44,8 @@ modules:
         # Host tools
         - micro                    # terminal editor
         - syncthing                # file sync (service enabled below)
-        - git-core                 # needed by qylock-theme.sh at build time
+        - git-core                 # needed by qylock-themes.sh at build time
+        - curl                     # only needed if QYLOCK_FONTS_URL is used
         # Irori game launcher + its login-screen session
         - irori
         - irori-session            # boots straight into Irori Big Picture
@@ -55,22 +60,28 @@ modules:
 
   # 3. Build-time scripts, run in order after `files` (so fix-permissions.sh
   #    can chmod files that have just been copied in).
-  #      fix-permissions.sh  - explicit modes for custom binaries/sudoers drop-in
-  #                            + chmod a+rX on SDDM themes (greeter runs as the
-  #                            `sddm` user; unreadable themes = black screen)
-  #      qylock-theme.sh     - sparse-clone qylock from GitHub, copy the three
-  #                            SDDM themes into /usr/share/sddm/themes, write
-  #                            zz-qylock.conf selecting the active one
-  #                            (change SEEK= in the script to switch theme)
+  #      fix-permissions.sh  - explicit modes for custom binaries/helpers/
+  #                            sudoers drop-in + visudo syntax check
+  #                            (chmod a+rX on SDDM themes happens inside
+  #                            qylock-themes.sh itself)
+  #      qylock-themes.sh    - sparse-clone qylock from GitHub, install ALL
+  #                            upstream SDDM themes into /usr/share/sddm/themes,
+  #                            write 00-qylock-theme.conf with the default
+  #                            (change DEFAULT_THEME= in the script to switch),
+  #                            and install the runtime SDDM theme picker
+  #                            (sddm-theme-picker + .desktop). The 00- prefix
+  #                            is deliberate: System Settings / the picker
+  #                            write kde_settings.conf, which SDDM reads
+  #                            LAST, so runtime choices always win.
   - type: script
     scripts:
       - fix-permissions.sh
-      - qylock-theme.sh
+      - qylock-themes.sh
 
   # 4. Flatpaks installed at first boot (NOT baked into the image).
   #    scope: system = shared by all users; scope: user = per-user.
-  #    NOTE for HTPC builds: Bazzite also installs its own first-boot flatpak
-  #    list (/usr/share/ublue-os/bazzite/flatpak/install) - gwenview, okular,
+  #    NOTE: Bazzite also installs its own first-boot flatpak list
+  #    (/usr/share/ublue-os/bazzite/flatpak/install) - gwenview, okular,
   #    kcalc, Kontainer, protontricks, ProtonPlus, Firmware... Override that
   #    file under files/system to slim it down; see chat notes.
   - type: default-flatpaks
@@ -85,7 +96,7 @@ modules:
   # 5. Service management at build time.
   #    masked plasmalogin: it fights sddm for the display-manager.service
   #    alias and Fedora's preset re-enables it - masking wins the argument.
-  #    The qylock themes and zz-qylock.conf only take effect under SDDM;
+  #    The qylock themes and the session switcher only work under SDDM;
   #    Plasma Login Manager does not support QML themes.
   - type: systemd
     system:

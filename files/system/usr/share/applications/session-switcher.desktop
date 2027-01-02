@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Session & Boot Switcher
+GenericName=Switch Session or Boot Target
+Comment=Pick the session SDDM starts, or one-shot boot into Windows (ends this session!)
+Exec=/usr/bin/session-switcher
+TryExec=/usr/bin/session-switcher
+Icon=system-switch-user
+Terminal=false
+Categories=Qt;KDE;System;
+Keywords=session;switch;boot;windows;reboot;sddm;wayland;x11;kwin;
+StartupNotify=false
+NoDisplay=false

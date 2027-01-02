@@ -11,11 +11,14 @@
 #
 # Theme switching happens at RUNTIME, not here:
 #   * System Settings -> Colors & Themes -> Login Screen (SDDM), or
-#   * edit Current= in /etc/sddm.conf.d/
-# This script only sets the OUT-OF-BOX default. 00-qylock-theme.conf sorts
+#   * the "Login Screen Theme (SDDM)" launcher this script also installs,
+#     which lists every installed theme, previews it, and writes the choice
+#     to /etc/sddm.conf.d/kde_settings.conf.
+# This module only sets the OUT-OF-BOX default. 00-qylock-theme.conf sorts
 # before kde_settings.conf on purpose: SDDM reads drop-ins alphabetically and
-# the last file wins, so Plasma's GUI settings always take precedence over
-# this default. Do not rename it to sort after "kde_settings.conf".
+# the last file wins, so Plasma's GUI settings -- and the picker, which write
+# the same file -- always take precedence over this default. Do not rename it
+# to sort after "kde_settings.conf".
 #
 # FONTS
 # qylock can't redistribute 8 theme fonts (licensing). Supply your own:
@@ -29,6 +32,8 @@
 # you're entitled to, and keep them out of any PUBLIC fork.
 #
 # Requires git-core from an earlier dnf module; curl for QYLOCK_FONTS_URL.
+# The runtime picker needs kdialog, kwriteconfig6 and polkit (all present on
+# a stock Bazzite/KDE image).
 set -euo pipefail
 
 REPO="https://github.com/Darkkal44/qylock"
@@ -100,7 +105,7 @@ git clone -q --depth 1 --filter=blob:none --sparse --branch "$QYLOCK_REF" \
   "$REPO" "$tmp/qylock"
 git -C "$tmp/qylock" sparse-checkout set themes
 
-mkdir -p "$THEME_ROOT" /usr/etc/sddm.conf.d
+mkdir -p "$THEME_ROOT" /usr/etc/sddm.conf.d /usr/share/applications
 
 for t in "${QYLOCK_THEMES[@]}"; do
   # Replace, don't merge: keeps rebuilds idempotent, no stale files
@@ -129,3 +134,88 @@ fi
 # kde_settings.conf so a theme chosen in System Settings wins.
 printf '[Theme]\nCurrent=%s\n' "$DEFAULT_THEME" \
   > /usr/etc/sddm.conf.d/00-qylock-theme.conf
+
+# ---------------------------------------------------------------------------
+# Runtime theme picker: .desktop launcher + script.
+#
+# Writes the choice to kde_settings.conf -- the file SDDM reads LAST -- so
+# the picker behaves exactly like System Settings -> Login Screen and beats
+# the 00- default drop-in. Needs a greeter restart to take effect: SDDM only
+# re-reads sddm.conf.d when sddm.service starts, so logging out is NOT
+# enough; the picker therefore offers a (session-ending) sddm restart.
+# ---------------------------------------------------------------------------
+cat > /usr/bin/sddm-theme-picker <<'PICKER'
+#!/usr/bin/env bash
+# Interactive SDDM theme picker. Launched from the app menu via
+# sddm-theme-picker.desktop. Privileged parts run under pkexec.
+set -uo pipefail
+
+THEME_ROOT=/usr/share/sddm/themes
+CONF=/etc/sddm.conf.d/kde_settings.conf
+
+# Root-side apply step, re-entered via: pkexec /usr/bin/sddm-theme-picker __apply <theme>
+if [[ "${1:-}" == "__apply" ]]; then
+  set -e
+  theme="${2:?usage: sddm-theme-picker __apply <theme-dir-name>}"
+  [[ -d "$THEME_ROOT/$theme" ]] || { echo "no such theme: $theme" >&2; exit 1; }
+  mkdir -p "$(dirname "$CONF")"
+  exec kwriteconfig6 --file "$CONF" --group Theme --key Current "$theme"
+fi
+
+command -v kdialog >/dev/null || { echo "kdialog is required" >&2; exit 1; }
+[[ -d "$THEME_ROOT" ]] || { kdialog --error "No SDDM theme dir at $THEME_ROOT"; exit 1; }
+
+# Current effective theme, from SDDM's own merged view of all config files.
+current="$(sddm --example-config 2>/dev/null | awk -F= '
+  /^\[Theme\]/ {t=1; next} /^\[/ {t=0} t && $1=="Current" {print $2; exit}')"
+
+mapfile -t themes < <(find "$THEME_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort)
+((${#themes[@]})) || { kdialog --error "No themes found in $THEME_ROOT"; exit 1; }
+
+args=(--title "SDDM Theme Picker" --radiolist "Pick a login screen theme:")
+for t in "${themes[@]}"; do
+  label="$t"
+  [[ "$t" == "$current" ]] && label="$t   (current)"
+  status=off
+  [[ "$t" == "$current" ]] && status=on
+  args+=("$t" "$label" "$status")
+done
+
+choice="$(kdialog "${args[@]}")" || exit 0
+[[ -n "$choice" ]] || exit 0
+
+if kdialog --yesno "Preview \"$choice\" first?"; then
+  if ! sddm-greeter --test-mode --theme "$THEME_ROOT/$choice"; then
+    kdialog --sorry "Preview failed. The theme may be incompatible with this session (video codecs/GPU in the greeter)."
+  fi
+fi
+
+kdialog --yesno "Set \"$choice\" as the login screen theme?" || exit 0
+
+if pkexec /usr/bin/sddm-theme-picker __apply "$choice"; then
+  notify-send -a "SDDM Theme Picker" "\"$choice\" set. Shows at the next greeter start." 2>/dev/null || true
+  if kdialog --yesno "Restart the login screen now?\n\nWARNING: this immediately ENDS your current session (unsaved work will be lost). Otherwise it appears after a reboot."; then
+    exec pkexec systemctl restart sddm
+  fi
+else
+  kdialog --error "Could not apply the theme (polkit denied or kwriteconfig6 missing)."
+fi
+PICKER
+chmod 755 /usr/bin/sddm-theme-picker
+
+cat > /usr/share/applications/sddm-theme-picker.desktop <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Login Screen Theme (SDDM)
+GenericName=Login Screen Theme Picker
+Comment=Preview and switch the SDDM login screen theme (qylock and friends)
+Exec=/usr/bin/sddm-theme-picker
+TryExec=/usr/bin/sddm-theme-picker
+Icon=preferences-desktop-theme
+Terminal=false
+Categories=Qt;KDE;Settings;DesktopSettings;
+Keywords=sddm;login;lock;screen;theme;greeter;qylock;plasma;
+StartupNotify=true
+NoDisplay=false
+DESKTOP

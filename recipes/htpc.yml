@@ -6,14 +6,14 @@ base-image: ghcr.io/ublue-os/bazzite-dx
 image-version: stable
 
 modules:
+  # Copy files/system/ onto the image: sudoers drop-in, root helpers
+  # (sddm-set-session, efi-boot-next), session-switcher + .desktop.
+  # REMEMBER: git must track the exec bit on files under usr/local/sbin
+  # and usr/bin (chmod +x + git update-index --chmod=+x before committing).
   - type: files
     files:
       - source: system
         destination: /
-
-  - type: script
-    scripts:
-      - fix-permissions.sh
 
   - type: dnf
     repos:
@@ -30,6 +30,19 @@ modules:
       packages:
         - micro
         - syncthing
+        - git-core              # needed by qylock-themes.sh at build time
+        - curl                  # only needed if QYLOCK_FONTS_URL is used
+        # SDDM stack: Fedora 44 defaulted to Plasma Login Manager, which
+        # cannot load qylock QML themes. Mask plasmalogin below.
+        - sddm
+        - sddm-kcm              # "Login Screen" page in System Settings
+        - sddm-wayland-plasma
+
+  # Build-time scripts: fix modes first, then install qylock themes + picker.
+  - type: script
+    scripts:
+      - fix-permissions.sh
+      - qylock-themes.sh
 
   - type: default-flatpaks
     configurations:
@@ -42,9 +55,12 @@ modules:
 
   - type: systemd
     system:
+      masked:
+        - plasmalogin.service   # keep SDDM (qylock themes + session switcher)
       enabled:
-        - tailscaled.service   # Core secure virtual mesh engine daemon
+        - sddm.service          # display manager
+        - tailscaled.service    # Core secure virtual mesh engine daemon
         - nuvio-flatpak-install.service   # One-time Nuvio Flatpak install on first boot
     user:
       enabled:
-        - syncthing.service    # User-space home directory mirror process
+        - syncthing.service     # User-space home directory mirror process

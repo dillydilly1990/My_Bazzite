@@ -8,7 +8,7 @@ This repo builds two images from the recipes in `recipes/`. Pick one to install:
 
 | Image | Base | Recipe | Use for |
 |-------|------|--------|---------|
-| `laptop` | `bazzite` | `recipes/laptop.yml` | Laptop / desktop gaming image |
+| `laptop` | `bazzite-dx` | `recipes/laptop.yml` | Laptop / desktop developer + gaming image |
 | `htpc` | `bazzite-dx` | `recipes/htpc.yml` | Home theater PC |
 
 ## Installation
@@ -18,7 +18,7 @@ This repo builds two images from the recipes in `recipes/`. Pick one to install:
 
 Choose one of the options below. Both install the same way: rebase to the unsigned image first, reboot, then rebase to the signed image, and reboot again.
 
-### Option 1: `laptop` (laptop / desktop gaming)
+### Option 1: `laptop` (laptop / desktop gaming + dev)
 
 - First rebase to the unsigned image, to get the proper signing keys and policies installed:
   ```bash

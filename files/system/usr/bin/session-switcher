@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Session & Boot Switcher
+# Session & Boot Switcher (SDDM)
 # -----------------------------------------------------------------------------
 # What this does:
 #   1. Lists the Wayland and X11 sessions installed on this machine.
 #   2. Adds a "Boot Windows (next boot)" option.
 #   3. Shows a KDE menu when a display is available, otherwise a terminal menu.
-#   4. Picking a session writes it to /etc/plasmalogin.conf and ends your
-#      login session, so the display manager starts the chosen session.
+#   4. Picking a session updates the SDDM autologin config and ends your
+#      login session, so SDDM relaunches straight into the chosen session.
 #   5. Picking Windows sets a one-time EFI boot to Windows and reboots.
 #
 # Requirements:
 #   - kdialog (for the GUI menu)
-#   - efibootmgr
-#   - The sudoers rule shipped in the image at /etc/sudoers.d/session-switcher,
-#     which lets members of the wheel group run the three privileged commands
-#     without a password.
+#   - The image ships two root-owned helpers and a sudoers rule:
+#       /usr/local/sbin/sddm-set-session   sets Autologin keys in
+#                                          /etc/sddm.conf.d/kde_settings.conf
+#       /usr/local/sbin/efi-boot-next      sets one-shot EFI next boot
+#     /etc/sudoers.d/session-switcher lets members of wheel run the helpers
+#     plus systemctl reboot without a password. Print the rule with:
+#       session-switcher --sudoers-help
 #
 # Usage:
 #   session-switcher              Show the menu
@@ -24,7 +27,11 @@
 # Safety notes:
 #   - "loginctl terminate-user" ends your session immediately. Test the menu
 #     from a TTY (Ctrl+Alt+F3) before using it from a desktop or Gamescope.
-#   - Cancelling the menu exits without changing anything.
+#   - Cancelling the menu changes nothing (kdialog cancel exits 1; that is
+#     handled as "no change", not as an error).
+#   - The autologin keys make SDDM log this user in on every boot with no
+#     password prompt. That is intended for a console/HTPC image; do not
+#     enable it on multi-user machines without thinking about it.
 # =============================================================================
 
 set -uo pipefail
@@ -33,11 +40,13 @@ set -uo pipefail
 # Configuration
 # -----------------------------------------------------------------------------
 
-# Display manager config that stores the default session and greeter settings.
-CONF_PATH="/etc/plasmalogin.conf"
-
-# Wallpaper shown on the login greeter.
-WALLPAPER="file:///var/lib/plasmalogin/wallpapers/Flow"
+# SDDM drop-in the KDE "Login Screen" panel also writes. It is read LAST
+# (alphabetical order, last key wins), so it overrides everything else --
+# including the 00-qylock-theme.conf default shipped elsewhere in this image.
+# We only touch the [Autologin] section via the helper; the Theme/Cursor keys
+# the KCM writes stay untouched.
+SDDM_HELPER="/usr/local/sbin/sddm-set-session"
+EFI_HELPER="/usr/local/sbin/efi-boot-next"
 
 # Directories that hold installed session definitions (.desktop files).
 SESSION_DIRS=(/usr/share/wayland-sessions /usr/share/xsessions)
@@ -45,7 +54,8 @@ SESSION_DIRS=(/usr/share/wayland-sessions /usr/share/xsessions)
 # Internal ID for the Windows boot option. Must not clash with a session file.
 WINDOWS_TAG="windows"
 
-# Current user, used in the sudoers instructions.
+# Current user, used everywhere below (USER is not guaranteed to be set,
+# e.g. under su/cron).
 CURRENT_USER="${USER:-$(id -un)}"
 
 # -----------------------------------------------------------------------------
@@ -58,7 +68,6 @@ log() {
 }
 
 # Print the sudoers rule this image ships, then exit.
-# Run with: session-switcher --sudoers-help
 print_sudoers_help() {
     cat <<EOF
 ==============================================================================
@@ -67,11 +76,14 @@ Sudoers rule shipped in this image (/etc/sudoers.d/session-switcher)
 
 Current user: ${CURRENT_USER}
 
-Members of the wheel group can run these three commands without a password:
+Members of the wheel group can run these commands without a password:
 
-    /usr/bin/tee /etc/plasmalogin.conf
-    /usr/bin/efibootmgr -n *
+    ${SDDM_HELPER} <session-file> <username>
+    ${EFI_HELPER} <hex-boot-number>
     /usr/bin/systemctl reboot
+
+The helpers validate their arguments themselves (session file must exist,
+boot number must be 4 hex digits), so no broad sudoers wildcards are needed.
 
 Check the rule is in place:
 
@@ -79,8 +91,6 @@ Check the rule is in place:
     Expected output: /etc/sudoers.d/session-switcher: parsed OK
 
 Notes:
-  - "efibootmgr -n *" only allows setting the next boot entry, not other
-    EFI changes.
   - Do not edit /etc/sudoers directly. Always use visudo.
 ==============================================================================
 EOF
@@ -192,10 +202,11 @@ choose() {
     fi
 }
 
-CHOICE="$(choose)" || exit 1
-
-# Empty choice means the user cancelled.
-[ -n "$CHOICE" ] || exit 0
+CHOICE="$(choose)" || CHOICE=""
+if [ -z "$CHOICE" ]; then
+    # Cancelled: kdialog non-zero with no output, or blank terminal input.
+    exit 0
+fi
 
 # -----------------------------------------------------------------------------
 # Step 3a: Boot Windows once, then reboot.
@@ -211,8 +222,8 @@ if [ "$CHOICE" = "$WINDOWS_TAG" ]; then
         exit 1
     fi
 
-    # Set this boot entry as the next boot only. Later boots are unchanged.
-    if ! sudo -n /usr/bin/efibootmgr -n "$boot_num" >/dev/null; then
+    # The helper validates the number and runs efibootmgr -n as root.
+    if ! sudo -n "$EFI_HELPER" "$boot_num" >/dev/null; then
         show_error "Failed to set EFI next boot to Windows (Boot${boot_num})."
         exit 1
     fi
@@ -222,35 +233,26 @@ if [ "$CHOICE" = "$WINDOWS_TAG" ]; then
 fi
 
 # -----------------------------------------------------------------------------
-# Step 3b: Write the chosen session to the display manager config.
-#          The heredoc is piped through sudo tee so the file is written as root.
+# Step 3b: Update the SDDM autologin session via the root helper.
+#          The helper writes only the [Autologin] keys into
+#          /etc/sddm.conf.d/kde_settings.conf (kwriteconfig6), leaving every
+#          other section -- including Theme -- untouched.
+#
+#          Relogin=true means: when this session ends, SDDM immediately
+#          auto-logins again with the NEW session. Combined with terminating
+#          the current session below, that is what makes the switch happen
+#          without a full reboot.
 # -----------------------------------------------------------------------------
 
-if ! cat <<CONF | sudo -n /usr/bin/tee "$CONF_PATH" >/dev/null; then
-[Autologin]
-User=$USER
-Session=$CHOICE
-Relogin=true
-
-[seat0]
-User=$USER
-Session=$CHOICE
-Relogin=true
-
-[Greeter]
-PreselectedSession=$CHOICE
-
-[Greeter][Wallpaper][org.kde.image][General]
-Image=$WALLPAPER
-CONF
-    show_error "Failed to update $CONF_PATH. Check the sudoers rule with --sudoers-help."
+if ! sudo -n "$SDDM_HELPER" "$CHOICE" "$CURRENT_USER" >/dev/null; then
+    show_error "Failed to update the SDDM session. Check the helpers and the sudoers rule with --sudoers-help."
     exit 1
 fi
 
 # -----------------------------------------------------------------------------
-# Step 4: End this login session so the display manager starts the new one.
+# Step 4: End this login session so SDDM starts the newly configured one.
 #         This is the step that can hang if run inside Gamescope, so test it
 #         from a TTY first.
 # -----------------------------------------------------------------------------
 
-loginctl terminate-user "$USER"
+loginctl terminate-user "$CURRENT_USER"
