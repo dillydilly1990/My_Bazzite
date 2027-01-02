@@ -1,9 +1,0 @@
-[Unit]
-Description=Create data dirs for Komodo Core (idempotent)
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/mkdir -p /var/lib/komodo-backups /opt/stacks/komodo
-
-[Install]
-WantedBy=multi-user.target

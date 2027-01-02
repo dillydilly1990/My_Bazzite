@@ -1,0 +1,10 @@
+[Unit]
+Description=Pull newer Komodo images and recreate Core
+After=network-online.target komodo-prep.service komodo-secrets.service
+Wants=network-online.target
+Requires=komodo-prep.service komodo-secrets.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/komodo-up --pull
+TimeoutStartSec=3600

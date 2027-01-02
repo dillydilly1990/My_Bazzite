@@ -1,0 +1,15 @@
+[Unit]
+Description=Komodo Core control plane
+After=network-online.target komodo-secrets.service
+Wants=network-online.target
+Requires=komodo-secrets.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/mkdir -p /var/lib/komodo-backups /opt/stacks/komodo
+ExecStart=/usr/bin/komodo-up
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target

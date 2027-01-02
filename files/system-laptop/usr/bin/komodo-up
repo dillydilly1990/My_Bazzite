@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd /opt/stacks/komodo
+
+if [[ ! -f core.env ]]; then
+  echo "komodo-up: core.env missing, refusing to start (run komodo-init-env first)" >&2
+  exit 1
+fi
+
+if [[ "${1:-}" == "--pull" ]]; then
+  podman-compose --env-file core.env pull \
+    || echo "komodo-up: pull failed, using local images" >&2
+fi
+
+podman-compose --env-file core.env up -d --remove-orphans
