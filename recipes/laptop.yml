@@ -2,7 +2,7 @@
 
 # Image name — must be lowercase for the OCI registry.
 # Published as ghcr.io/dillydilly1990/bazzite_dx_framework
-name: bazzite_dx_framework
+name: laptop
 description: Custom Laptop OS
 
 # Base: Bazzite DX (developer edition, KDE). "stable" tracks the current
