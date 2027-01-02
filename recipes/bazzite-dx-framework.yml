@@ -43,11 +43,15 @@ modules:
           - org.freecad.FreeCAD
       - scope: user
 
-  - type: systemd
+    - type: systemd
     system:
+      masked:
+        - plasmalogin.service
       enabled:
-        - tailscaled.service   # Core secure virtual mesh engine daemon
-        - nuvio-flatpak-install.service   # One-time Nuvio Flatpak install on first boot
+        - sddm.service
+        - tailscaled.service
+        - nuvio-flatpak-install.service
     user:
       enabled:
-        - syncthing.service    # User-space home directory mirror process
+        - syncthing.service
+        - distrobox-containers.service
